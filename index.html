@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>200 Free Race Pacing & Training Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-50 p-4 md:p-8 font-sans text-slate-800">
+
+    <div class="max-w-4xl mx-auto space-y-6">
+        <div class="text-center space-y-2">
+            <h1 class="text-3xl font-bold text-slate-900">200 Free Pacing & Training Simulator</h1>
+            <p class="text-slate-500">Based on NCAA DI A-Final Split Differentials</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            
+            <div class="col-span-1 bg-white p-6 rounded-xl shadow-sm border border-slate-100 space-y-6">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2">Flat Start 50 Free (Seconds)</label>
+                    <div class="flex items-center space-x-4 mb-4">
+                        <input type="number" id="best50Input" value="22.50" step="0.01" min="18.00" max="35.00" 
+                            class="w-24 px-3 py-2 border border-slate-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 font-mono text-lg">
+                        <span class="text-slate-500 font-medium">sec</span>
+                    </div>
+                    <input type="range" id="best50Slider" min="18.00" max="35.00" step="0.01" value="22.50" 
+                        class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2">Gender Model</label>
+                    <select id="genderSelect" class="w-full px-3 py-2 border border-slate-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                        <option value="women" selected>Women's NCAA Average</option>
+                        <option value="men">Men's NCAA Average</option>
+                    </select>
+                </div>
+
+                <div class="pt-4 border-t border-slate-100">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Projected 200 Free</h3>
+                    <div id="projectedTime" class="text-4xl font-extrabold text-indigo-600 font-mono">1:43.97</div>
+                </div>
+            </div>
+
+            <div class="col-span-1 md:col-span-2 space-y-6">
+                
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-100">
+                    <h2 class="text-lg font-bold text-slate-800 mb-4">Race Split Fade Profile</h2>
+                    <div class="relative h-64 w-full">
+                        <canvas id="splitChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="bg-teal-50 border border-teal-100 p-5 rounded-xl">
+                        <h3 class="text-sm font-bold text-teal-800 mb-1">5x50 Target Pace</h3>
+                        <p class="text-xs text-teal-600 mb-3">Smooth aerobic base (Split 2 + 1.5s)</p>
+                        <div id="target5x50" class="text-3xl font-bold text-teal-700 font-mono">27.77</div>
+                    </div>
+                    
+                    <div class="bg-indigo-50 border border-indigo-100 p-5 rounded-xl">
+                        <h3 class="text-sm font-bold text-indigo-800 mb-1">150 Target (Final 50)</h3>
+                        <p class="text-xs text-indigo-600 mb-3">Target "Z" Pace under duress</p>
+                        <div id="target150" class="text-3xl font-bold text-indigo-700 font-mono">26.27</div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Constants from NCAA Data
+        const differentials = {
+            women: { drop1: 1.92, drop2: 1.85, drop3: 0.30, drop4: 0.14 },
+            men: { drop1: 2.04, drop2: 1.91, drop3: 0.41, drop4: 0.26 }
+        };
+
+        // DOM Elements
+        const best50Input = document.getElementById('best50Input');
+        const best50Slider = document.getElementById('best50Slider');
+        const genderSelect = document.getElementById('genderSelect');
+        const projectedTimeDisplay = document.getElementById('projectedTime');
+        const target5x50Display = document.getElementById('target5x50');
+        const target150Display = document.getElementById('target150');
+        const ctx = document.getElementById('splitChart').getContext('2d');
+
+        // Initialize Chart
+        let splitChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: ['1st 50', '2nd 50', '3rd 50', '4th 50'],
+                datasets: [{
+                    label: 'Split Time (s)',
+                    data: [0, 0, 0, 0],
+                    backgroundColor: [
+                        'rgba(99, 102, 241, 0.8)', // Indigo
+                        'rgba(20, 184, 166, 0.8)', // Teal
+                        'rgba(245, 158, 11, 0.8)', // Amber
+                        'rgba(239, 68, 68, 0.8)'   // Red
+                    ],
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) { return context.parsed.y.toFixed(2) + ' sec'; }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: false,
+                        title: { display: true, text: 'Seconds' }
+                    }
+                }
+            }
+        });
+
+        // Helper: Format Time M:SS.hh
+        function formatTime(totalSeconds) {
+            const mins = Math.floor(totalSeconds / 60);
+            const secs = (totalSeconds % 60).toFixed(2);
+            return mins > 0 ? `${mins}:${secs.padStart(5, '0')}` : secs;
+        }
+
+        // Core Calculation Logic
+        function updateDashboard() {
+            let base50 = parseFloat(best50Input.value);
+            if (isNaN(base50)) base50 = 22.50;
+            
+            const gender = genderSelect.value;
+            const diffs = differentials[gender];
+
+            // Calculate Splits
+            const split1 = base50 + diffs.drop1;
+            const split2 = split1 + diffs.drop2; // This is the "Z" pace
+            const split3 = split2 + diffs.drop3;
+            const split4 = split3 + diffs.drop4;
+            const totalSeconds = split1 + split2 + split3 + split4;
+
+            // Update Text Displays
+            projectedTimeDisplay.innerText = formatTime(totalSeconds);
+            target5x50Display.innerText = (split2 + 1.5).toFixed(2);
+            target150Display.innerText = split2.toFixed(2);
+
+            // Update Chart
+            splitChart.data.datasets[0].data = [split1, split2, split3, split4];
+            
+            // Adjust Y-axis dynamically for better visual exaggeration of the fade
+            const minSplit = Math.floor(split1) - 1;
+            splitChart.options.scales.y.min = minSplit;
+            splitChart.update();
+        }
+
+        // Event Listeners for sync and update
+        best50Input.addEventListener('input', (e) => {
+            best50Slider.value = e.target.value;
+            updateDashboard();
+        });
+
+        best50Slider.addEventListener('input', (e) => {
+            best50Input.value = e.target.value;
+            updateDashboard();
+        });
+
+        genderSelect.addEventListener('change', updateDashboard);
+
+        // Initial render
+        updateDashboard();
+    </script>
+</body>
+</html>
